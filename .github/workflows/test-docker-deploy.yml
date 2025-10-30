@@ -1,0 +1,150 @@
+# Workflow de prueba para promover imágenes de Docker Hub
+# Este workflow NO usa recursos de la empresa, solo Docker Hub público
+name: Test Deploy | Docker Hub Images
+
+# Se ejecuta manualmente desde la interfaz de GitHub Actions
+on:
+  workflow_dispatch:
+    # Parámetros que el usuario puede elegir al ejecutar
+    inputs:
+      promote_images:
+        description: 'Selecciona qué imágenes promover'
+        required: true
+        type: choice
+        options:
+          - 'web-servers'      # Servidores web (nginx, apache)
+          - 'databases'        # Bases de datos (postgres, mysql)
+          - 'all'              # Todas las imágenes
+
+# Variables globales para este workflow
+env:
+  # Docker Hub es público, no necesita registry URL especial
+  SOURCE_REGISTRY: docker.io  # Registro público de Docker
+  # Tu cuenta personal de Docker Hub donde subirás las imágenes
+  TARGET_USERNAME: tu-usuario-dockerhub  # 👈 CAMBIA ESTO por tu usuario de Docker Hub
+
+# Definición de los trabajos
+jobs:
+  # JOB 1: Promover imágenes de servidores web
+  promote-web-servers:
+    # Condiciones para ejecutar este job
+    if: |
+      github.event.inputs.promote_images == 'web-servers' || 
+      github.event.inputs.promote_images == 'all'
+    # Se ejecuta en un runner de GitHub (ubuntu-latest es gratis)
+    runs-on: ubuntu-latest
+    # Matriz con las imágenes a procesar
+    strategy:
+      matrix:
+        image:
+          # Imágenes públicas de Docker Hub
+          - { name: 'nginx', tag: 'alpine' }
+          - { name: 'httpd', tag: '2.4-alpine' }
+          - { name: 'caddy', tag: '2-alpine' }
+    # Pasos a ejecutar
+    steps:
+      # PASO 1: Login en Docker Hub (no es necesario para pull público, pero sí para evitar rate limits)
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          # Usuario de Docker Hub (se configura en Settings > Secrets)
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          # Token de acceso de Docker Hub (NO uses tu contraseña, usa un token)
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # PASO 2: Descargar, etiquetar y subir imagen
+      - name: Pull, Tag and Push ${{ matrix.image.name }}
+        run: |
+          # Construir el nombre completo de la imagen original
+          SOURCE_IMAGE="${{ matrix.image.name }}:${{ matrix.image.tag }}"
+          # Construir el nombre para tu repositorio personal
+          TARGET_IMAGE="${{ env.TARGET_USERNAME }}/${{ matrix.image.name }}:${{ matrix.image.tag }}-test"
+          
+          # Mostrar qué imagen se descarga
+          echo "📥 Pulling: $SOURCE_IMAGE"
+          # Descargar la imagen desde Docker Hub público
+          docker pull $SOURCE_IMAGE
+          
+          # Mostrar el nuevo tag
+          echo "🏷️  Tagging to: $TARGET_IMAGE"
+          # Crear un nuevo tag apuntando a tu repositorio
+          docker tag $SOURCE_IMAGE $TARGET_IMAGE
+          
+          # Mostrar que se está subiendo
+          echo "📤 Pushing: $TARGET_IMAGE"
+          # Subir la imagen a tu cuenta de Docker Hub
+          docker push $TARGET_IMAGE
+          
+          # Mensaje de confirmación
+          echo "✅ Successfully promoted ${{ matrix.image.name }}:${{ matrix.image.tag }}"
+
+  # JOB 2: Promover imágenes de bases de datos
+  promote-databases:
+    # Condiciones para ejecutar este job
+    if: |
+      github.event.inputs.promote_images == 'databases' || 
+      github.event.inputs.promote_images == 'all'
+    # Runner gratuito de GitHub
+    runs-on: ubuntu-latest
+    # Matriz con bases de datos populares
+    strategy:
+      matrix:
+        image:
+          - { name: 'postgres', tag: '16-alpine' }
+          - { name: 'mysql', tag: '8-debian' }
+          - { name: 'redis', tag: '7-alpine' }
+    # Pasos idénticos al job anterior
+    steps:
+      # PASO 1: Autenticación en Docker Hub
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # PASO 2: Procesar la imagen
+      - name: Pull, Tag and Push ${{ matrix.image.name }}
+        run: |
+          # Definir nombres de origen y destino
+          SOURCE_IMAGE="${{ matrix.image.name }}:${{ matrix.image.tag }}"
+          TARGET_IMAGE="${{ env.TARGET_USERNAME }}/${{ matrix.image.name }}:${{ matrix.image.tag }}-test"
+          
+          # Descargar imagen pública
+          echo "📥 Pulling: $SOURCE_IMAGE"
+          docker pull $SOURCE_IMAGE
+          
+          # Re-etiquetar para tu cuenta
+          echo "🏷️  Tagging to: $TARGET_IMAGE"
+          docker tag $SOURCE_IMAGE $TARGET_IMAGE
+          
+          # Subir a tu Docker Hub
+          echo "📤 Pushing: $TARGET_IMAGE"
+          docker push $TARGET_IMAGE
+          
+          # Confirmación
+          echo "✅ Successfully promoted ${{ matrix.image.name }}:${{ matrix.image.tag }}"
+
+  # JOB 3: Resumen del despliegue
+  summary:
+    # Depende de los jobs anteriores
+    needs: [promote-web-servers, promote-databases]
+    # Se ejecuta siempre, incluso si algún job falla
+    if: always()
+    # Runner gratuito
+    runs-on: ubuntu-latest
+    steps:
+      # Mostrar resumen con el estado de cada job
+      - name: Deployment Summary
+        run: |
+          echo "================================================"
+          echo "🚀 Docker Hub Image Promotion Summary"
+          echo "================================================"
+          echo "Selected group: ${{ github.event.inputs.promote_images }}"
+          echo ""
+          echo "Job Status:"
+          echo "  - Web Servers: ${{ needs.promote-web-servers.result }}"
+          echo "  - Databases: ${{ needs.promote-databases.result }}"
+          echo "================================================"
+          echo ""
+          echo "🎉 Check your Docker Hub account at:"
+          echo "https://hub.docker.com/u/${{ env.TARGET_USERNAME }}"
