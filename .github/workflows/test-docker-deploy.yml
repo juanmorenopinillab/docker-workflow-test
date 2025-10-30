@@ -21,8 +21,7 @@ env:
   # Docker Hub es público, no necesita registry URL especial
   SOURCE_REGISTRY: docker.io  # Registro público de Docker
   # Tu cuenta personal de Docker Hub donde subirás las imágenes
-  TARGET_USERNAME: tu-usuario-dockerhub  # 👈 CAMBIA ESTO por tu usuario de Docker Hub
-
+  TARGET_USERNAME: juanmorenopinillab
 # Definición de los trabajos
 jobs:
   # JOB 1: Promover imágenes de servidores web
